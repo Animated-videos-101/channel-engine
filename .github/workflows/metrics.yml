@@ -31,7 +31,8 @@ jobs:
         with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
       - run: |
           [ "${{ inputs.force }}" = "yes" ] && export FORCE_METRICS=1
-          python3 tools/metrics.py > data/log/runs/metrics.log 2>&1; rc=$?
+          rc=0   # with bash -e, a failing tool must not end the step before its log is saved
+          python3 tools/metrics.py > data/log/runs/metrics.log 2>&1 || rc=$?
           echo "metrics: exit $rc"
           tools/save.sh "log: metrics snapshot" log
           exit $rc

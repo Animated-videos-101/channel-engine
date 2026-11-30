@@ -40,8 +40,8 @@ jobs:
         with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
       - run: |
           rc=0
-          if [ "$ACTION" = "reply" ]; then python3 tools/comments.py reply "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/reply.log 2>&1; rc=$?; echo "reply: exit $rc"; fi
-          if [ "$ACTION" = "comment" ]; then python3 tools/comments.py comment "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/first_comment.log 2>&1; rc=$?; echo "first comment: exit $rc"; fi
+          if [ "$ACTION" = "reply" ]; then python3 tools/comments.py reply "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/reply.log 2>&1 || rc=$?; echo "reply: exit $rc"; fi
+          if [ "$ACTION" = "comment" ]; then python3 tools/comments.py comment "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/first_comment.log 2>&1 || rc=$?; echo "first comment: exit $rc"; fi
           python3 tools/comments.py list > /dev/null 2> data/log/comments_last_run.txt || true
           date -u +"%Y-%m-%dT%H:%MZ" >> data/log/comments_last_run.txt
           echo "comments: listed"

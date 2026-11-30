@@ -20,7 +20,8 @@ jobs:
           FOLDER: ${{ inputs.folder }}
         run: |
           case "$FOLDER" in voice/*) ;; *) echo "folder must be voice/<id>"; exit 1;; esac
-          python3 tools/voice.py "data/$FOLDER" > data/log/runs/voice.log 2>&1; rc=$?
+          rc=0   # with bash -e, a failing tool must not end the step before its log is saved
+          python3 tools/voice.py "data/$FOLDER" > data/log/runs/voice.log 2>&1 || rc=$?
           echo "voice: exit $rc (details in the channel repo, log/runs/voice.log)"
           tools/save.sh "voice: speech files" "$FOLDER" log/runs
           exit $rc

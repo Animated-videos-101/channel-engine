@@ -37,11 +37,12 @@ jobs:
       - uses: ./.github/actions/channel
         with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
       - run: |
+          rc=0   # with bash -e, a failing tool must not end the step before its log is saved
           pip install --quiet boto3
           case "$FOLDER" in
-            check) python3 tools/publish.py --check > data/log/runs/publish.log 2>&1; rc=$? ;;
-            all)   python3 tools/publish.py --all > data/log/runs/publish.log 2>&1; rc=$? ;;
-            videos/*) python3 tools/publish.py "data/$FOLDER" > data/log/runs/publish.log 2>&1; rc=$? ;;
+            check) python3 tools/publish.py --check > data/log/runs/publish.log 2>&1 || rc=$? ;;
+            all)   python3 tools/publish.py --all > data/log/runs/publish.log 2>&1 || rc=$? ;;
+            videos/*) python3 tools/publish.py "data/$FOLDER" > data/log/runs/publish.log 2>&1 || rc=$? ;;
             *) echo "folder must be videos/<id>, all or check"; exit 1 ;;
           esac
           echo "publish: exit $rc (details in the channel repo, log/runs/publish.log)"
