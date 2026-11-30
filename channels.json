@@ -1,12 +1,6 @@
 {
  "_about": "Channels this engine serves. repo = the channel's PRIVATE repo in Animated-videos-101 (scripts, videos, logs, strategy). enabled = timed jobs (publish retry, metrics, comments) run for it. A channel switches over by setting enabled true here AND disabling its own repo's workflows, so nothing runs twice.",
- "markaible": {"repo": "markaible-channel",
-  "enabled": true
- },
- "philosophy": {"repo": "philosophy-shorts-channel",
-  "enabled": true
- },
- "rattna-mana-hai": {"repo": "rattna-mana-hai",
-  "enabled": false
- }
+ "markaible": {"repo": "markaible-channel", "enabled": true},
+ "philosophy": {"repo": "philosophy-shorts-channel", "enabled": true},
+ "rattna-mana-hai": {"repo": "rattna-mana-hai", "enabled": false}
 }
