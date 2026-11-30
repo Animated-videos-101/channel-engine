@@ -200,7 +200,9 @@ def publish_folder(folder):
         return True
     ok = True
     targets = [("instagram", instagram)]
-    if yt_mode in ("now", "go"):
+    if yt_mode in ("now", "go") and YT_UNVERIFIED:
+        print(f"{vid}: YouTube left for a later run (account could not be checked)")
+    elif yt_mode in ("now", "go"):
         targets.append(("youtube", youtube))
     elif not done(vid, "youtube"):
         print(f"{vid}: YouTube is '{yt_mode}'")
@@ -249,6 +251,9 @@ def repair_youtube_ids():
             log({"id": vid, "platform": "youtube", "ok": True, "post_id": match[0], "url": f"https://youtu.be/{match[0]}", "repaired": True})
 
 
+YT_UNVERIFIED = False
+
+
 def verify_accounts():
     """channel-engine guard (30 Nov): one engine can reach every channel's accounts, so before posting anything check that
     the connected Instagram and YouTube accounts are the ones this channel's channel.json names. Mismatch: post nothing."""
@@ -261,9 +266,16 @@ def verify_accounts():
         print("GUARD: Instagram account does not match channel.json; posting nothing"); return False
     if want_yt:
         ch = proxy("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true", "youtube")
+        if "items" not in ch:
+            # an API error (e.g. the daily quota, 30 Nov) is not a mismatch: Instagram is verified, so post there and leave
+            # YouTube for a later run (the 6-hourly retry), instead of blocking every platform.
+            global YT_UNVERIFIED
+            YT_UNVERIFIED = True
+            print("GUARD: YouTube could not be checked (" + str(ch)[:160] + "); YouTube skipped this run, Instagram goes ahead")
+            return True
         ids = [i.get("id") for i in ch.get("items", [])]
         if want_yt not in ids:
-            print("GUARD: YouTube channel does not match channel.json; posting nothing"); return False
+            print("GUARD: YouTube channel does not match channel.json; posting nothing", ids); return False
     return True
 
 
