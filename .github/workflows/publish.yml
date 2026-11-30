@@ -1,0 +1,49 @@
+name: publish
+# Posts a channel's videos/<id> (video.mp4 + meta.json in its private repo) to Instagram and YouTube and writes
+# log/uploads.jsonl back there. Timed run: retries anything unposted, for every enabled channel.
+on:
+  workflow_dispatch:
+    inputs:
+      channel: { description: "channel name from channels.json", required: true }
+      folder: { description: "videos/<id>, 'all', or 'check' (credentials only)", required: true, default: "check" }
+  schedule:
+    - cron: "17 */6 * * *"
+permissions: { contents: read, id-token: write }
+jobs:
+  channels:
+    runs-on: ubuntu-latest
+    outputs: { list: "${{ steps.c.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          if [ -n "${{ inputs.channel }}" ]; then echo 'list=["${{ inputs.channel }}"]' >> "$GITHUB_OUTPUT"
+          else echo "list=$(python3 -c "import json; print(json.dumps([k for k,v in json.load(open('channels.json')).items() if not k.startswith('_') and v.get('enabled')]))")" >> "$GITHUB_OUTPUT"; fi
+  publish:
+    needs: channels
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { channel: "${{ fromJson(needs.channels.outputs.list) }}" } }
+    concurrency: { group: "publish-${{ matrix.channel }}", cancel-in-progress: false }
+    env:
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      S3_REGION: ap-south-1
+      CHANNEL_DIR: data
+      FOLDER: ${{ inputs.folder || 'all' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ vars.AWS_ROLE_ARN }}", aws-region: ap-south-1 }
+      - uses: ./.github/actions/channel
+        with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
+      - run: |
+          pip install --quiet boto3
+          case "$FOLDER" in
+            check) python3 tools/publish.py --check > data/log/runs/publish.log 2>&1; rc=$? ;;
+            all)   python3 tools/publish.py --all > data/log/runs/publish.log 2>&1; rc=$? ;;
+            videos/*) python3 tools/publish.py "data/$FOLDER" > data/log/runs/publish.log 2>&1; rc=$? ;;
+            *) echo "folder must be videos/<id>, all or check"; exit 1 ;;
+          esac
+          echo "publish: exit $rc (details in the channel repo, log/runs/publish.log)"
+          tools/save.sh "log: publish results" log videos
+          exit $rc

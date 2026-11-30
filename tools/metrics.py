@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Snapshot performance of every posted video into log/metrics.csv (one row per post per run).
+
+YouTube: views, likes, comments (1 quota unit per 50 videos). Retention for Shorts is only
+in YouTube Studio, so it is not here.
+Instagram: views, reach, likes, comments, shares, saved, average watch time, skip rate (% who swipe away at the start).
+"""
+import csv, json, os, subprocess, datetime, pathlib
+
+ROOT = pathlib.Path(os.environ.get("CHANNEL_DIR") or pathlib.Path(__file__).resolve().parent.parent).resolve()   # channel-engine: the channel's private repo checkout
+LOG = ROOT / "log" / "uploads.jsonl"
+OUT = ROOT / "log" / "metrics.csv"
+COMPOSIO = os.environ.get("COMPOSIO_BIN", os.path.expanduser("~/.composio/composio"))
+IG_METRICS = ["views", "reach", "likes", "comments", "shares", "saved", "ig_reels_avg_watch_time", "reels_skip_rate"]
+IG_EXTRA = ["follows", "profile_visits"]   # 30 Nov (Rishi: test follow / markaible.com asks); asked together, dropped if Instagram refuses them for reels
+FIELDS = ["snapshot", "id", "platform", "post_id", "posted_at", "hours_live", "views", "reach", "likes",
+          "comments", "shares", "saved", "avg_watch_s", "skip_rate", "follows", "profile_visits"]
+
+
+# This channel's Composio accounts. Rishi's education channel (rattna-mana-hai) is connected in the same
+# Composio account, so every call must name its account or Composio refuses (verified 22 Nov:
+# channel-specific values live in channel.json at the repo root (names of Composio connected accounts, never keys)
+import json as _json, pathlib as _pathlib
+_CH = _json.loads((ROOT / "channel.json").read_text())
+ACCOUNTS = {"instagram": _CH["composio"]["instagram"], "youtube": _CH["composio"]["youtube"]}
+
+
+def proxy(url, toolkit):
+    env = {**os.environ, "CI": "false", "COMPOSIO_DISABLE_PERMISSION_UI": "true"}   # CI=true makes the CLI redact ids
+    out = subprocess.run([COMPOSIO, "proxy", "-t", toolkit, "--account", ACCOUNTS[toolkit], url], capture_output=True, text=True, timeout=120, env=env)
+    try:
+        return json.loads(out.stdout)
+    except json.JSONDecodeError:
+        return {"error": (out.stdout + out.stderr)[-300:]}
+
+
+def posts():
+    seen = {}
+    for line in LOG.read_text().splitlines():
+        e = json.loads(line)
+        if e.get("ok") and e.get("post_id") and "REDACTED" not in str(e["post_id"]):
+            seen[(e["platform"], e["post_id"])] = e
+    return list(seen.values())
+
+
+def main():
+    # Composio budget (27 Nov): at most one snapshot every 150 min, whichever workflow calls this.
+    import os
+    stamp = ROOT / "log" / "metrics_at.txt"
+    if not os.environ.get("FORCE_METRICS") and stamp.exists():
+        try:
+            last = datetime.datetime.fromisoformat(stamp.read_text().strip())
+            if (datetime.datetime.now(datetime.timezone.utc) - last).total_seconds() < 150 * 60:
+                print("metrics: last snapshot under 150 min ago, skipped"); return
+        except Exception:
+            pass
+    now = datetime.datetime.now(datetime.timezone.utc)
+    rows = []
+    ps = posts()
+    yt = [p for p in ps if p["platform"] == "youtube"]
+    for i in range(0, len(yt), 50):
+        chunk = yt[i:i + 50]
+        r = proxy("https://www.googleapis.com/youtube/v3/videos?part=statistics&id=" + ",".join(p["post_id"] for p in chunk), "youtube")
+        stats = {it["id"]: it["statistics"] for it in r.get("items", [])}
+        if "error" in r:
+            print("youtube error:", str(r["error"])[:200])
+        for p in chunk:
+            s = stats.get(p["post_id"])
+            if s:
+                rows.append(dict(id=p["id"], platform="youtube", post_id=p["post_id"], posted_at=p["at"],
+                                 views=s.get("viewCount"), likes=s.get("likeCount"), comments=s.get("commentCount")))
+    # only posts from the last 96 h are re-read (older rows stay in the CSV); re-reading every post ever made
+    # grew the Composio call count with each video
+    def recent(p):
+        try: return (now - datetime.datetime.fromisoformat(p["at"])).total_seconds() < 48 * 3600   # Composio budget: only posts under 2 days old (27 Nov)
+        except Exception: return True
+    for p in [p for p in ps if p["platform"] == "instagram" and recent(p)]:
+        r = proxy(f"https://graph.instagram.com/{p['post_id']}/insights?metric={','.join(IG_METRICS + IG_EXTRA)}", "instagram")
+        if "data" not in r:
+            print("instagram: follows/profile_visits refused, retrying without:", p["id"], str(r)[:160])
+            r = proxy(f"https://graph.instagram.com/{p['post_id']}/insights?metric={','.join(IG_METRICS)}", "instagram")
+        if "data" not in r:
+            print("instagram error:", p["id"], str(r)[:200]); continue
+        v = {d["name"]: (d.get("values") or [{}])[0].get("value") for d in r["data"]}
+        rows.append(dict(id=p["id"], platform="instagram", post_id=p["post_id"], posted_at=p["at"],
+                         views=v.get("views"), reach=v.get("reach"), likes=v.get("likes"), comments=v.get("comments"),
+                         shares=v.get("shares"), saved=v.get("saved"),
+                         avg_watch_s=round(v["ig_reels_avg_watch_time"] / 1000, 1) if v.get("ig_reels_avg_watch_time") else None,
+                         skip_rate=v.get("reels_skip_rate"), follows=v.get("follows"), profile_visits=v.get("profile_visits")))
+    new = not OUT.exists()
+    with open(OUT, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        if new:
+            w.writeheader()
+        for r in rows:
+            try:
+                posted = datetime.datetime.fromisoformat(r["posted_at"])
+                if posted.tzinfo is None:
+                    posted = posted.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+                r["hours_live"] = round((now - posted).total_seconds() / 3600, 1)
+            except Exception:
+                pass
+            w.writerow({"snapshot": now.isoformat(timespec="minutes"), **r})
+    print(f"{len(rows)} rows written")
+    (ROOT / "log" / "metrics_at.txt").write_text(datetime.datetime.now(datetime.timezone.utc).isoformat())
+
+
+if __name__ == "__main__":
+    main()

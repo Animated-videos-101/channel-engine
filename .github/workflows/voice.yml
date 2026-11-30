@@ -1,0 +1,26 @@
+name: voice
+# Speech for voice/<id>/lines.json in a channel's private repo (Deepgram); writes the mp3s + check.json back there.
+on:
+  workflow_dispatch:
+    inputs:
+      channel: { description: "channel name from channels.json", required: true }
+      folder: { description: "voice/<id>", required: true }
+permissions: { contents: read }
+concurrency: { group: "voice-${{ inputs.channel }}", cancel-in-progress: false }
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/channel
+        with: { channel: "${{ inputs.channel }}", token: "${{ secrets.HQ_TOKEN }}" }
+      - env:
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          FOLDER: ${{ inputs.folder }}
+        run: |
+          case "$FOLDER" in voice/*) ;; *) echo "folder must be voice/<id>"; exit 1;; esac
+          python3 tools/voice.py "data/$FOLDER" > data/log/runs/voice.log 2>&1; rc=$?
+          echo "voice: exit $rc (details in the channel repo, log/runs/voice.log)"
+          tools/save.sh "voice: speech files" "$FOLDER" log/runs
+          exit $rc

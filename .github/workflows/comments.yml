@@ -1,0 +1,48 @@
+name: comments
+# Lists unreplied comments (log/comments_pending.json in the channel's private repo) and posts replies.
+# Reply: dispatch with channel, action=reply, platform=ig|yt, comment_id, text.
+on:
+  workflow_dispatch:
+    inputs:
+      channel: { description: "channel name (empty = every enabled channel)", required: false, default: "" }
+      action: { description: "list or reply", required: true, default: "list" }
+      platform: { description: "ig or yt (reply only)", required: false, default: "" }
+      comment_id: { description: "comment id (reply only)", required: false, default: "" }
+      text: { description: "reply text (reply only)", required: false, default: "" }
+  schedule:
+    - cron: "37 * * * *"
+permissions: { contents: read }
+jobs:
+  channels:
+    runs-on: ubuntu-latest
+    outputs: { list: "${{ steps.c.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          if [ -n "${{ inputs.channel }}" ]; then echo 'list=["${{ inputs.channel }}"]' >> "$GITHUB_OUTPUT"
+          else echo "list=$(python3 -c "import json; print(json.dumps([k for k,v in json.load(open('channels.json')).items() if not k.startswith('_') and v.get('enabled')]))")" >> "$GITHUB_OUTPUT"; fi
+  comments:
+    needs: channels
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { channel: "${{ fromJson(needs.channels.outputs.list) }}" } }
+    concurrency: { group: "comments-${{ matrix.channel }}", cancel-in-progress: false }
+    env:
+      CHANNEL_DIR: data
+      ACTION: ${{ inputs.action || 'list' }}
+      PLATFORM: ${{ inputs.platform }}
+      COMMENT_ID: ${{ inputs.comment_id }}
+      REPLY_TEXT: ${{ inputs.text }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/channel
+        with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
+      - run: |
+          rc=0
+          if [ "$ACTION" = "reply" ]; then python3 tools/comments.py reply "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/reply.log 2>&1; rc=$?; echo "reply: exit $rc"; fi
+          python3 tools/comments.py list > /dev/null 2> data/log/comments_last_run.txt || true
+          date -u +"%Y-%m-%dT%H:%MZ" >> data/log/comments_last_run.txt
+          echo "comments: listed"
+          tools/save.sh "log: comments" log
+          exit $rc

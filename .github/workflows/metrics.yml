@@ -1,0 +1,37 @@
+name: metrics
+# Reach / watch / skip snapshot for recent posts, written to log/metrics.csv in each enabled channel's private repo.
+on:
+  workflow_dispatch:
+    inputs:
+      channel: { description: "channel name (empty = every enabled channel)", required: false, default: "" }
+      force: { description: "ignore the 150-minute gap", required: false, default: "no" }
+  schedule:
+    - cron: "29 */3 * * *"
+permissions: { contents: read }
+jobs:
+  channels:
+    runs-on: ubuntu-latest
+    outputs: { list: "${{ steps.c.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          if [ -n "${{ inputs.channel }}" ]; then echo 'list=["${{ inputs.channel }}"]' >> "$GITHUB_OUTPUT"
+          else echo "list=$(python3 -c "import json; print(json.dumps([k for k,v in json.load(open('channels.json')).items() if not k.startswith('_') and v.get('enabled')]))")" >> "$GITHUB_OUTPUT"; fi
+  metrics:
+    needs: channels
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { channel: "${{ fromJson(needs.channels.outputs.list) }}" } }
+    concurrency: { group: "metrics-${{ matrix.channel }}", cancel-in-progress: false }
+    env: { CHANNEL_DIR: data }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/channel
+        with: { channel: "${{ matrix.channel }}", token: "${{ secrets.HQ_TOKEN }}", composio_key: "${{ secrets.COMPOSIO_API_KEY }}" }
+      - run: |
+          [ "${{ inputs.force }}" = "yes" ] && export FORCE_METRICS=1
+          python3 tools/metrics.py > data/log/runs/metrics.log 2>&1; rc=$?
+          echo "metrics: exit $rc"
+          tools/save.sh "log: metrics snapshot" log
+          exit $rc

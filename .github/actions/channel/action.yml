@@ -1,0 +1,30 @@
+name: channel checkout
+description: Check out the channel's private repo into ./data and log in to Composio (quietly).
+inputs:
+  channel: { required: true }
+  token: { required: true }
+  composio_key: { required: false, default: "" }
+runs:
+  using: composite
+  steps:
+    - id: repo
+      shell: bash
+      run: |
+        repo=$(python3 -c "import json,sys; c=json.load(open('channels.json')); print(c[sys.argv[1]]['repo'])" "${{ inputs.channel }}")
+        echo "repo=$repo" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: Animated-videos-101/${{ steps.repo.outputs.repo }}
+        token: ${{ inputs.token }}
+        path: data
+        fetch-depth: 1
+    - if: inputs.composio_key != ''
+      shell: bash
+      env: { COMPOSIO_INSTALL_SHELL: none }
+      run: |
+        curl -fsSL https://composio.dev/install -o /tmp/install.sh && sh /tmp/install.sh --no-plugins > /dev/null 2>&1
+        ~/.composio/composio login --user-api-key "${{ inputs.composio_key }}" --yes --no-skill-install > /dev/null 2>&1 && echo "composio: logged in"
+    - shell: bash
+      run: |
+        mkdir -p data/log/runs
+        git -C data config user.name "channel-bot"; git -C data config user.email "channel-bot@users.noreply.github.com"
