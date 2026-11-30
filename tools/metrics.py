@@ -121,6 +121,29 @@ def main():
                 f.write(f"{now.isoformat(timespec='minutes')},{a.get('followers_count', '')},{a.get('media_count', '')}\n")
         except Exception as e:
             print("followers read skipped:", str(e)[:120])
+        # daily new followers from Instagram's account insights (last 30 days; at most one call a day) -> log/followers_daily.csv
+        try:
+            fd = ROOT / "log" / "followers_daily.csv"
+            have = fd.read_text().strip().splitlines()[-1].split(",")[0] if fd.exists() else ""
+            yday = (now - datetime.timedelta(days=1)).date().isoformat()
+            if have < yday:
+                since = int((now - datetime.timedelta(days=29)).timestamp()); until = int(now.timestamp())
+                ins = proxy(f"https://graph.instagram.com/me/insights?metric=follower_count&period=day&since={since}&until={until}", "instagram")
+                vals = {}
+                for m in ins.get("data", []):
+                    for v in m.get("values", []):
+                        vals[v["end_time"][:10]] = v.get("value", "")
+                old_rows = {}
+                if fd.exists():
+                    for line in fd.read_text().strip().splitlines()[1:]:
+                        d, n = line.split(",")[:2]; old_rows[d] = n
+                old_rows.update({d: str(n) for d, n in vals.items()})
+                with open(fd, "w") as f:
+                    f.write("day,new_followers\n")
+                    for d in sorted(old_rows): f.write(f"{d},{old_rows[d]}\n")
+                print("followers_daily:", len(vals), "days" if vals else str(ins)[:160])
+        except Exception as e:
+            print("followers_daily skipped:", str(e)[:120])
     (ROOT / "log" / "metrics_at.txt").write_text(datetime.datetime.now(datetime.timezone.utc).isoformat())
 
 
