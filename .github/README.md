@@ -13,6 +13,7 @@ and commits the results back there. Job output goes to `log/runs/` in the privat
 
 ## Channel options (in the channel's `channel.json`)
 - `language`: default YouTube language when a video's meta.json has none (default `hi`; philosophy uses `en`).
+- `ig_extra_metrics`: `false` = do not ask Instagram for follows/profile_visits (it refuses them for reels, and the retry doubles the calls).
 - `followers_log`: `true` = metrics also appends the account's follower count to `log/followers.csv` (one extra call per run).
 - First comment (any channel): `comments.yml` with `action=comment`, `platform=ig|yt`, `comment_id=<media id>`, `text=<question>`
   posts the channel's own first comment and logs it in `log/comments.jsonl` as `kind: first_comment`. Viewers who answer it

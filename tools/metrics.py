@@ -75,8 +75,9 @@ def main():
         try: return (now - datetime.datetime.fromisoformat(p["at"])).total_seconds() < 48 * 3600   # Composio budget: only posts under 2 days old (27 Nov)
         except Exception: return True
     for p in [p for p in ps if p["platform"] == "instagram" and recent(p)]:
-        r = proxy(f"https://graph.instagram.com/{p['post_id']}/insights?metric={','.join(IG_METRICS + IG_EXTRA)}", "instagram")
-        if "data" not in r:
+        extra = IG_EXTRA if _CH.get("ig_extra_metrics", True) else []   # channel option: Instagram refuses these for reels (philosophy, 30 Nov), which doubles the calls
+        r = proxy(f"https://graph.instagram.com/{p['post_id']}/insights?metric={','.join(IG_METRICS + extra)}", "instagram")
+        if "data" not in r and extra:
             print("instagram: follows/profile_visits refused, retrying without:", p["id"], str(r)[:160])
             r = proxy(f"https://graph.instagram.com/{p['post_id']}/insights?metric={','.join(IG_METRICS)}", "instagram")
         if "data" not in r:
