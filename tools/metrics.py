@@ -88,6 +88,13 @@ def main():
                          avg_watch_s=round(v["ig_reels_avg_watch_time"] / 1000, 1) if v.get("ig_reels_avg_watch_time") else None,
                          skip_rate=v.get("reels_skip_rate"), follows=v.get("follows"), profile_visits=v.get("profile_visits")))
     new = not OUT.exists()
+    if not new:   # a CSV started before follows/profile_visits existed: widen its header once so the columns stay aligned
+        with open(OUT, newline="") as f:
+            old = list(csv.DictReader(f))
+            head = (old and list(old[0].keys())) or []
+        if head and head != FIELDS and set(head) <= set(FIELDS):
+            with open(OUT, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(old)
     with open(OUT, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         if new:
@@ -102,6 +109,17 @@ def main():
                 pass
             w.writerow({"snapshot": now.isoformat(timespec="minutes"), **r})
     print(f"{len(rows)} rows written")
+    # channel option "followers_log": true (from philosophy, 28 Nov): one extra call per read run, so follows can be tied to what was posted
+    if _CH.get("followers_log"):
+        try:
+            a = proxy("https://graph.instagram.com/me?fields=followers_count,media_count", "instagram")
+            fp = ROOT / "log" / "followers.csv"
+            new = not fp.exists()
+            with open(fp, "a") as f:
+                if new: f.write("snapshot,followers,media\n")
+                f.write(f"{now.isoformat(timespec='minutes')},{a.get('followers_count', '')},{a.get('media_count', '')}\n")
+        except Exception as e:
+            print("followers read skipped:", str(e)[:120])
     (ROOT / "log" / "metrics_at.txt").write_text(datetime.datetime.now(datetime.timezone.utc).isoformat())
 
 

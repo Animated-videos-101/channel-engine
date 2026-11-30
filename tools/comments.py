@@ -7,6 +7,7 @@ Runs where the Composio CLI is logged in (Rishi's Mac, or the Actions runner):
     python3 tools/comments.py list                       unreplied comments as JSON lines (also log/comments_pending.json)
     python3 tools/comments.py reply ig <comment_id> "text"
     python3 tools/comments.py reply yt <comment_id> "text"
+    python3 tools/comments.py comment ig <media_id> "text"   the channel's own first comment under a video (channel option first_comment; from philosophy, 30 Nov)
 
 Replies are appended to log/comments.jsonl. A comment counts as replied when we (the channel) already
 answered it, or when it is our own comment.
@@ -109,6 +110,15 @@ IGC, YTC = {}, {}
 FULL = STATE_NOW.get("full_at", "")[:10] != dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
 
 
+# from philosophy (29-30 Nov): our own log is a second check (a renamed handle, or a reply sent before the IG read caught up),
+# and viewers who answer the first comment are listed as "<our comment id>/<their reply id>".
+def _log_ids(key):
+    try: return {json.loads(l).get(key) for l in open(ROOT / "log" / "comments.jsonl") if l.strip()}
+    except Exception: return set()
+ANSWERED, OURS = _log_ids("comment_id"), _log_ids("reply_id")
+FIRSTS = {json.loads(l).get("reply_id") for l in open(ROOT / "log" / "comments.jsonl") if l.strip() and '"first_comment"' in l} if (ROOT / "log" / "comments.jsonl").exists() else set()
+
+
 def ig_unreplied():
     out = []
     skipped = 0
@@ -122,9 +132,14 @@ def ig_unreplied():
             print(f"ig {vid}: {e}", file=sys.stderr); continue
         for c in d.get("data", []):
             SEEN["ig"] += 1
-            if c.get("username") == IG_USER: continue
             reps = (c.get("replies") or {}).get("data", [])
-            if any(r.get("username") == IG_USER for r in reps): continue
+            if c.get("username") == IG_USER or c["id"] in OURS:                 # our own comment or reply (the handle can be renamed, so also go by our log)
+                if c["id"] in FIRSTS:                                           # our first comment (the question): viewers answer it as replies; each answer is pending until we reply
+                    for r in reps:
+                        if r.get("username") == IG_USER or r.get("id") in OURS or r.get("id") in ANSWERED: continue
+                        out.append({"platform": "ig", "video": vid, "comment_id": f"{c['id']}/{r['id']}", "user": r.get("username"), "text": r.get("text", ""), "at": r.get("timestamp"), "under": "our first comment"})
+                continue
+            if c["id"] in ANSWERED or any(r.get("username") == IG_USER or r.get("id") in OURS for r in reps): continue
             out.append({"platform": "ig", "video": vid, "comment_id": c["id"], "user": c.get("username"), "text": c.get("text", ""), "at": c.get("timestamp")})
         if n is not None: STATE_NOW["ig"][media] = n
     NOTE.append(f"instagram: {skipped} posts skipped, count unchanged" if not FULL else "instagram: daily full read")
@@ -155,7 +170,23 @@ def yt_unreplied():
     return out
 
 
+def first_comment(platform, media, text):
+    """Post the video's question as the channel's own first comment (feature `first_comment`, 30 Nov). media = IG media id or YouTube video id."""
+    if platform == "ig":
+        d = proxy("instagram", f"{GRAPH}/{media}/comments", "POST", {"message": text})
+    else:
+        d = proxy("youtube", f"{YT}/commentThreads?part=snippet", "POST", {"snippet": {"videoId": media, "topLevelComment": {"snippet": {"textOriginal": text}}}})
+    rid = d.get("id")
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "platform": platform, "kind": "first_comment",
+                            "media": media, "reply_id": rid, "text": text}) + "\n")
+    print("first comment", platform, media, rid)
+    if not rid: sys.exit("no comment id returned")
+
+
 def reply(platform, cid, text):
+    answered = cid
+    if "/" in cid: cid, answered = cid.split("/", 1)        # "<our first comment id>/<viewer reply id>": Instagram replies are flat, so answer under our comment and log the viewer's id
     if platform == "ig":
         d = proxy("instagram", f"{GRAPH}/{cid}/replies", "POST", {"message": text})
         rid = d.get("id")
@@ -164,7 +195,7 @@ def reply(platform, cid, text):
         rid = d.get("id")
     with open(LOG, "a") as f:
         f.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "platform": platform,
-                            "comment_id": cid, "reply_id": rid, "text": text}) + "\n")
+                            "comment_id": answered, "reply_id": rid, "text": text}) + "\n")
     print("replied", platform, cid, rid)
 
 
@@ -180,6 +211,8 @@ if __name__ == "__main__":
         STATE.write_text(json.dumps(STATE_NOW, indent=1) + "\n")
         for it in items: print(json.dumps(it, ensure_ascii=False))
         print(f"{len(items)} unreplied (comment threads read: instagram {SEEN['ig']}, youtube {SEEN['yt']}; {'; '.join(NOTE)})", file=sys.stderr)
+    elif len(sys.argv) == 5 and sys.argv[1] == "comment" and sys.argv[2] in ("ig", "yt"):
+        first_comment(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) == 5 and sys.argv[1] == "reply" and sys.argv[2] in ("ig", "yt"):
         reply(sys.argv[2], sys.argv[3], sys.argv[4])
     else:

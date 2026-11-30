@@ -97,7 +97,7 @@ def youtube(folder, meta):
     if r.get("successful") and video.get("id") and "REDACTED" not in video["id"]:
         log({"id": vid, "platform": "youtube", "ok": True, "post_id": video["id"],
              "url": f"https://youtu.be/{video['id']}"})
-        set_language(video["id"], meta, meta.get("language", "hi"))  # Hinglish channel; English tests set "language": "en"
+        set_language(video["id"], meta, meta.get("language", _CH.get("language", "hi")))  # Hinglish channel; English tests set "language": "en"
         return True
     err = json.dumps(r.get("error") or r.get("data"))[:600]
     if "quota" in err.lower():
@@ -275,7 +275,7 @@ def main():
         sys.exit(__doc__)
     if args[0] == "--check":
         ch = proxy("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", "youtube")
-        print("YouTube:", [i["snippet"]["title"] for i in ch.get("items", [])] or ch)
+        print("YouTube:", [(i["snippet"]["title"], i["id"]) for i in ch.get("items", [])] or ch)   # the id is what channel.json youtube_channel needs
         ig = run("INSTAGRAM_GET_USER_INFO", {})
         print("Instagram:", (ig.get("data") or {}).get("username") or ig)
         s3 = s3_client(); s3.put_object(Bucket=BUCKET, Key="check.txt", Body=b"ok"); print("S3 write ok:", BUCKET)

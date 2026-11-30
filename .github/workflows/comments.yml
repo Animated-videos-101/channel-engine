@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       channel: { description: "channel name (empty = every enabled channel)", required: false, default: "" }
-      action: { description: "list or reply", required: true, default: "list" }
+      action: { description: "list, reply, or comment (the channel's own first comment under a video: comment_id = the media id)", required: true, default: "list" }
       platform: { description: "ig or yt (reply only)", required: false, default: "" }
       comment_id: { description: "comment id (reply only)", required: false, default: "" }
       text: { description: "reply text (reply only)", required: false, default: "" }
@@ -41,6 +41,7 @@ jobs:
       - run: |
           rc=0
           if [ "$ACTION" = "reply" ]; then python3 tools/comments.py reply "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/reply.log 2>&1; rc=$?; echo "reply: exit $rc"; fi
+          if [ "$ACTION" = "comment" ]; then python3 tools/comments.py comment "$PLATFORM" "$COMMENT_ID" "$REPLY_TEXT" > data/log/runs/first_comment.log 2>&1; rc=$?; echo "first comment: exit $rc"; fi
           python3 tools/comments.py list > /dev/null 2> data/log/comments_last_run.txt || true
           date -u +"%Y-%m-%dT%H:%MZ" >> data/log/comments_last_run.txt
           echo "comments: listed"
