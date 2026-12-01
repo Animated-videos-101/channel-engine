@@ -7,7 +7,7 @@ on:
       channel: { description: "channel name from channels.json", required: true }
       folder: { description: "videos/<id>, 'all', or 'check' (credentials only)", required: true, default: "check" }
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "19 */6 * * *"
 permissions: { contents: read, id-token: write }
 jobs:
   channels:

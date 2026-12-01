@@ -6,7 +6,7 @@ on:
       channel: { description: "channel name (empty = every enabled channel)", required: false, default: "" }
       force: { description: "ignore the 150-minute gap", required: false, default: "no" }
   schedule:
-    - cron: "29 */3 * * *"
+    - cron: "33 */3 * * *"
 permissions: { contents: read }
 jobs:
   channels:

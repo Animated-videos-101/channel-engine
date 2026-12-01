@@ -10,7 +10,7 @@ on:
       comment_id: { description: "comment id (reply only)", required: false, default: "" }
       text: { description: "reply text (reply only)", required: false, default: "" }
   schedule:
-    - cron: "37 * * * *"
+    - cron: "41 * * * *"
 permissions: { contents: read }
 jobs:
   channels:
