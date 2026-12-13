@@ -3,5 +3,5 @@
  "markaible": {"repo": "markaible-channel", "enabled": true},
  "philosophy": {"repo": "philosophy-shorts-channel", "enabled": true},
  "rattna-mana-hai": {"repo": "rattna-mana-hai", "enabled": true},
- "breath-reps": {"repo": "breath-reps", "enabled": false}
+ "breath-reps": {"repo": "breath-reps", "enabled": true}
 }
