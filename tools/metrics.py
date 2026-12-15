@@ -147,14 +147,26 @@ def main():
                 for m in ins.get("data", []):
                     for v in m.get("values", []):
                         vals[v["end_time"][:10]] = v.get("value", "")
-                old_rows = {}
+                old_rows, pv = {}, {}
                 if fd.exists():
                     for line in fd.read_text().strip().splitlines()[1:]:
-                        d, n = line.split(",")[:2]; old_rows[d] = n
+                        c = line.split(","); old_rows[c[0]] = c[1] if len(c) > 1 else ""
+                        if len(c) > 2: pv[c[0]] = c[2]
                 old_rows.update({d: str(n) for d, n in vals.items()})
+                # profile visits for yesterday (Rishi's channel report, 15 Dec: a number for people who came to look at the account);
+                # Instagram refuses profile_visits per reel, so this is the account total; one call a day, empty if refused
+                try:
+                    d0 = datetime.datetime.combine(now.date() - datetime.timedelta(days=1), datetime.time(), datetime.timezone.utc)
+                    q = proxy(f"https://graph.instagram.com/me/insights?metric=profile_views&period=day&metric_type=total_value"
+                              f"&since={int(d0.timestamp())}&until={int(d0.timestamp()) + 86400}", "instagram")
+                    tv = (q.get("data") or [{}])[0].get("total_value", {}).get("value")
+                    if tv is not None: pv[yday] = str(tv)
+                    else: print("profile_views:", str(q)[:160])
+                except Exception as e:
+                    print("profile_views skipped:", str(e)[:120])
                 with open(fd, "w") as f:
-                    f.write("day,new_followers\n")
-                    for d in sorted(old_rows): f.write(f"{d},{old_rows[d]}\n")
+                    f.write("day,new_followers,profile_views\n")
+                    for d in sorted(set(old_rows) | set(pv)): f.write(f"{d},{old_rows.get(d, '')},{pv.get(d, '')}\n")
                 print("followers_daily:", len(vals), "days" if vals else str(ins)[:160])
         except Exception as e:
             print("followers_daily skipped:", str(e)[:120])
