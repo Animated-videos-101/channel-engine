@@ -139,6 +139,7 @@ def main():
         try:
             fd = ROOT / "log" / "followers_daily.csv"
             have = fd.read_text().strip().splitlines()[-1].split(",")[0] if fd.exists() else ""
+            if not have[:1].isdigit(): have = ""   # header-only file ("day" sorts after any date, so it never filled)
             yday = (now - datetime.timedelta(days=1)).date().isoformat()
             if have < yday:
                 since = int((now - datetime.timedelta(days=29)).timestamp()); until = int(now.timestamp())
