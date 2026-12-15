@@ -114,11 +114,25 @@ def main():
     if _CH.get("followers_log"):
         try:
             a = proxy("https://graph.instagram.com/me?fields=followers_count,media_count", "instagram")
+            # YouTube subscribers in the same row (Rishi's channel report, 15 Dec: "add the count to the follower log");
+            # channels?mine=true costs 1 quota unit; left empty when YouTube refuses (quota) or hides the count
+            ys = ""
+            try:
+                y = proxy("https://www.googleapis.com/youtube/v3/channels?part=statistics&mine=true", "youtube")
+                st = (y.get("items") or [{}])[0].get("statistics", {})
+                ys = "" if st.get("hiddenSubscriberCount") else st.get("subscriberCount", "")
+            except Exception as e:
+                print("youtube subscribers skipped:", str(e)[:120])
             fp = ROOT / "log" / "followers.csv"
             new = not fp.exists()
+            HEAD = "snapshot,followers,media,youtube_subscribers"
+            if not new:
+                lines = fp.read_text().split("\n")
+                if lines and lines[0].strip() == "snapshot,followers,media":
+                    lines[0] = HEAD; fp.write_text("\n".join(lines))
             with open(fp, "a") as f:
-                if new: f.write("snapshot,followers,media\n")
-                f.write(f"{now.isoformat(timespec='minutes')},{a.get('followers_count', '')},{a.get('media_count', '')}\n")
+                if new: f.write(HEAD + "\n")
+                f.write(f"{now.isoformat(timespec='minutes')},{a.get('followers_count', '')},{a.get('media_count', '')},{ys}\n")
         except Exception as e:
             print("followers read skipped:", str(e)[:120])
         # daily new followers from Instagram's account insights (last 30 days; at most one call a day) -> log/followers_daily.csv
